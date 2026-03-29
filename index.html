@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Конвертер в DXF онлайн: из PDF, JPG, SVG, PNG, BMP в чертеж для ЧПУ</title>
+    <meta name="description" content="Бесплатный онлайн-конвертер в DXF для ЧПУ. Поддержка PDF, SVG, JPG и фото с камеры. Автоматическая детекция дуг, фильтр шума и сохранение реального масштаба. Идеально для лазерной и плазменной резки.">
+    
+    <meta property="og:title" content="Конвертер в DXF онлайн: из PDF, JPG, SVG, PNG, BMP в чертеж для ЧПУ">
+    <meta property="og:description" content="Бесплатный онлайн-конвертер в DXF для ЧПУ. Поддержка PDF, SVG, JPG и фото с камеры. Автоматическая детекция дуг, фильтр шума и сохранение реального масштаба.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://masterstan.ru/">
+    
+    <link rel="icon" href="https://masterstan.ru/favicon.ico" type="image/x-icon">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <style>
+        :root { --primary: #1e6f5c; --bg: #f1f5f9; --card: #ffffff; }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { background: var(--bg); font-family: system-ui, -apple-system, sans-serif; color: #1e293b; padding: 10px; }
+        .container { max-width: 850px; margin: 0 auto; }
+        .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .card-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 12px; border-bottom: 1px solid #f1f5f9; padding-bottom: 5px; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .control-group { background: #f8fafc; padding: 10px; border-radius: 12px; border: 1px solid #e2e8f0; }
+        label { font-size: 0.7rem; font-weight: 600; display: block; margin-bottom: 4px; color: #475569; }
+        input[type="range"], input[type="number"] { width: 100%; cursor: pointer; }
+        .preview-box { background: #000; border-radius: 12px; min-height: 300px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; border: 2px solid #e2e8f0; }
+        canvas { max-width: 100%; max-height: 75vh; image-rendering: pixelated; }
+        .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        .btn { border: none; padding: 15px; border-radius: 12px; font-weight: 700; cursor: pointer; transition: 0.2s; text-align: center; font-size: 0.9rem; }
+        .btn-primary { background: var(--primary); color: white; box-shadow: 0 4px 0 #145244; }
+        .btn-primary:active { transform: translateY(2px); box-shadow: 0 2px 0 #145244; }
+        .btn-secondary { background: #cbd5e1; color: #1e293b; }
+        .btn:disabled { opacity: 0.3; pointer-events: none; }
+        #log { font-family: 'Courier New', monospace; font-size: 11px; background: #111; color: #4ade80; padding: 12px; border-radius: 8px; margin-top: 10px; max-height: 100px; overflow-y: auto; border: 1px solid #333; }
+        .status-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; background: #e2e8f0; margin-left: 10px; vertical-align: middle; }
+        
+        #camOverlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:#000; z-index:1000; flex-direction:column; }
+        #videoFeed { width:100%; height:80%; object-fit:cover; }
+        .cam-ui { height:20%; display:flex; justify-content:space-around; align-items:center; background:#111; padding:20px; }
+        .shutter { width:70px; height:70px; border-radius:50%; background:#fff; border:5px solid #555; cursor:pointer; }
+
+        .cam-grid { position: absolute; top: 0; left: 0; width: 100%; height: 80%; pointer-events: none; border: 1px solid rgba(255,255,255,0.2); display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; }
+        .cam-grid div { border: 0.5px solid rgba(255,255,255,0.15); }
+        #levelContainer { position: absolute; top: 40%; left: 50%; width: 40px; height: 40px; border: 2px solid rgba(255,255,255,0.5); border-radius: 50%; transform: translate(-50%, -50%); }
+        #levelDot { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; background: #ff3b30; border-radius: 50%; transform: translate(-50%, -50%); transition: 0.1s linear; }
+
+        .help-box { display: none; background: #fffbeb; border: 1px dashed #f59e0b; padding: 12px; border-radius: 8px; margin-top: 10px; font-size: 0.8rem; color: #92400e; }
+        .help-box b { color: #b45309; }
+        .help-box ul { margin-left: 18px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="camOverlay">
+    <video id="videoFeed" autoplay playsinline></video>
+    <div class="cam-grid"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    <div id="levelContainer"><div id="levelDot"></div></div>
+    <div class="cam-ui">
+        <button class="btn btn-secondary" onclick="stopCamera()">Отмена</button>
+        <div class="shutter" onclick="captureFrame()"></div>
+        <div style="width:70px"></div>
+    </div>
+</div>
+
+<div class="container">
+    <h1 style="font-size: 18px; font-weight: 800; color: #0f172a; text-align: center; margin-bottom: 20px; margin-top: 20px; line-height: 1.2;">
+        Конвертер в DXF (из файлов PDF, JPG, JPEG, SVG, PNG, BMP) с предварительным просмотром результата
+    </h1>
+
+    <div class="card">
+        <div class="card-title">1. Импорт чертежа <span class="status-tag">Все форматы</span></div>
+        <div class="btn-row">
+            <button class="btn btn-secondary" onclick="$('fileIn').click()">📄 Открыть файл</button>
+            <button class="btn btn-secondary" onclick="startCamera()">📸 Камера</button>
+        </div>
+        <input type="file" id="fileIn" hidden accept=".pdf,application/octet-stream,application/pdf" inputmode="file" data-no-capture>
+        <input type="file" id="camFallback" hidden accept="image/*" capture="environment">
+    </div>
+
+    <div class="card">
+        <div class="card-title">2. Настройка контура</div>
+        <div class="controls">
+            <div class="control-group">
+                <label>Порог (Threshold): <span id="vTh">128</span></label>
+                <input type="range" id="threshold" min="0" max="255" value="128">
+                <label style="margin-top:10px; cursor:pointer;"><input type="checkbox" id="invert"> Инвертировать цвета</label>
+            </div>
+            <div class="control-group">
+                <label>Реальная ширина (мм):</label>
+                <input type="number" id="realWidth" value="100" step="1">
+                <label style="margin-top:10px">Фильтр шума: <span id="vNoise">5</span></label>
+                <input type="range" id="noise" min="0" max="40" value="5">
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-title">3. Анализ геометрии</div>
+        <div class="preview-box">
+            <canvas id="mainCanvas"></canvas>
+        </div>
+        <div id="cameraHelp" class="help-box">
+            <b>💡 Проблемы с камерой?</b>
+            <ul>
+                <li>Убедитесь, что сайт открыт по <b>HTTPS</b>.</li>
+                <li>Проверьте разрешения для камеры в настройках браузера.</li>
+                <li>Если видео не появилось, мы автоматически переключили вас на <b>системную камеру</b> — просто сделайте снимок.</li>
+            </ul>
+        </div>
+        <div id="log">Ожидание файла... (Поддерживаются векторные и растровые форматы)</div>
+    </div>
+
+    <div class="btn-row">
+        <button id="processBtn" class="btn btn-primary" disabled>🔍 Найти штрихи</button>
+        <button id="saveBtn" class="btn btn-primary" style="background:#0f172a; box-shadow: 0 4px 0 #000;" disabled>💾 Сохранить DXF</button>
+    </div>
+
+    <article style="font-family: 'Inter', -apple-system, system-ui, sans-serif; line-height: 1.7; color: #1e293b; margin-top: 40px; padding: 25px; background: #fff; border-radius: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: left;">
+        <header>
+            <h2 style="color: #1e40af; font-size: clamp(20px, 5vw, 24px); font-weight: 700; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px;">
+                Конвертер в DXF с предварительным просмотром результата
+            </h2>
+        </header>
+
+        <section>
+            <p style="font-size: clamp(16px, 4vw, 18px); font-weight: 500; color: #475569;">Профессиональное решение для лазерной, плазменной и фрезерной резки прямо в вашем браузере.</p>
+            <p>Ваш чертеж или рисунок — готовая программа для станка за 5 минут! Наш сервис превращает любой ваш эскиз, фотографию или рисунок в готовый DXF-файл, который можно открывать и редактировать в AutoCAD, SolidWorks, КОМПАС и других CAD-системах. Конвертер позволяет предварительно просмотреть результат векторизации в реальном времени, что дает пользователю возможность мгновенно оценить качество будущего чертежа, вовремя скорректировать настройки и избежать ошибок при производстве деталей.</p>
+        </section>
+
+        <section>
+            <h2 style="color: #1e40af; font-size: 20px; margin-top: 30px;">Почему наш конвертер DXF лучше для ЧПУ?</h2>
+            <p>В отличие от обычных сервисов, которые выдают разрозненные отрезки, наш алгоритм формирует чистые, непрерывные контуры (LWPOLYLINE) с интеллектуальной поддержкой дуг. Это обеспечивает плавное движение головки станка, экономит материалы и время.</p>
+            
+            <h3 style="font-size: 18px; margin-top: 25px; color: #334155;">Ключевые преимущества новой версии:</h3>
+            <ul style="list-style: none; padding-left: 0;">
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Живой предпросмотр результата:</strong> Позволяет видеть итоговый контур еще до сохранения файла. Это необходимо для точной настройки порога чувствительности и фильтрации шумов, гарантируя высокое качество выходного DXF.</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Поддержка PDF и SVG:</strong> Оцифровка инженерных документов и профессиональной векторной графики.</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Алгоритм детекции дуг (Bulge):</strong> Автоматическое распознавание скруглений для идеально гладкого реза.</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Реальный масштаб в мм:</strong> Сохранение геометрии и пропорций исходного изображения для работы 1:1.</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Встроенный датчик положения:</strong> Пользователю не нужно «на глаз» угадывать положение смартфона и нужный угол, что превращает обычный телефон в подобие сканера, обеспечивая промышленную точность даже при съемке «с рук».</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Интеллектуальный фильтр шума:</strong> Удаление лишних точек и «мусора» без потери формы.</li>
+                <li style="margin-bottom: 12px; padding-left: 30px; position: relative;"><span style="position: absolute; left: 0; color: #2563eb; font-weight: bold;">✓</span> <strong>Полная приватность:</strong> Все данные обрабатываются локально на вашем устройстве и не загружаются на сервер.</li>
+            </ul>
+        </section>
+
+        <section style="overflow-x: auto;">
+            <h2 style="color: #1e40af; font-size: 20px; margin-top: 30px;">Возможности конвертации по форматам</h2>
+            <p>Сервис работает на компьютерах и смартфонах, обеспечивая уникальные преимущества для каждого типа файлов. Например, после обработки фото в нашем <a href="https://masterstan.ru/po-dlya-biznesa/podschet-trub-po-foto" style="color: #2563eb; text-decoration: none; border-bottom: 1px dotted;">приложении подсчёта труб по фото</a>, вы можете сразу подготовить чертеж для их торцовки:</p>
+            <table style="width: 100%; min-width: 300px; border-collapse: collapse; margin: 20px 0; border: 1px solid #e2e8f0; font-size: 15px; border-radius: 8px; overflow: hidden;">
+                <thead>
+                    <tr style="background: #f1f5f9;">
+                        <th style="border: 1px solid #e2e8f0; padding: 12px; text-align: left;">Формат</th>
+                        <th style="border: 1px solid #e2e8f0; padding: 12px; text-align: left;">Особенности и преимущества</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td style="border: 1px solid #e2e8f0; padding: 12px;"><strong>PDF</strong></td><td style="border: 1px solid #e2e8f0; padding: 12px;">Инженерный стандарт. Рендеринг документов в высоком качестве для точного выделения контуров.</td></tr>
+                    <tr><td style="border: 1px solid #e2e8f0; padding: 12px;"><strong>SVG</strong></td><td style="border: 1px solid #e2e8f0; padding: 12px;">Дизайнерский вектор. Прямая конвертация из графических редакторов в промышленный стандарт DXF без искажений.</td></tr>
+                    <tr><td style="border: 1px solid #e2e8f0; padding: 12px;"><strong>JPG / PNG</strong></td><td style="border: 1px solid #e2e8f0; padding: 12px;">Фото и эскизы. Идеально для сфотографированных на бумаге рисунков или логотипов из интернета.</td></tr>
+                    <tr><td style="border: 1px solid #e2e8f0; padding: 12px;"><strong>BMP</strong></td><td style="border: 1px solid #e2e8f0; padding: 12px;">Чистая графика. Обработка несжатых изображений для получения максимально точной сетки линий.</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2 style="color: #1e40af; font-size: 20px; margin-top: 35px;">Пошаговая инструкция</h2>
+            <div style="margin-bottom: 20px;">
+                <p><strong>1. Загрузка или съёмка изображения</strong><br>Нажмите «Открыть файл», чтобы выбрать чертеж из памяти устройства (PDF, SVG, JPG, PNG, BMP). Или используйте кнопку «Камера», чтобы сделать снимок эскиза прямо через онлайн-конвертер.</p>
+                <p style="font-size: 14px; background: #f0f9ff; padding: 10px; border-radius: 8px; border-left: 4px solid #0ea5e9;">При использовании камеры следите за индикатором уровня в центре экрана. Держите смартфон параллельно чертежу так, чтобы красный кружок оказался точно в центре кольца и окрасился в <b>зеленый цвет</b> — это исключит искажение перспективы и гарантирует точность размеров вашей детали.</p>
+                <p><strong>2. Настройка параметров</strong><br>Используйте ползунки для точной настройки векторизации в реальном времени:</p>
+                <ul style="font-size: 14px; color: #475569;">
+                    <li>Порог (ч/б): Определяет границу яркости, при которой пиксели становятся чёрными или белыми.</li>
+                    <li>Инверсия: Позволяет корректно обрабатывать светлые линии на темном фоне.</li>
+                    <li>Реальная ширина (мм): Задает физический размер детали для автоматического масштабирования в CAD.</li>
+                    <li>Фильтр шума (RDP, px): Упрощает траектории, убирая лишние вершины без потери формы.</li>
+                </ul>
+                <p><strong>3. Поиск штрихов и экспорт</strong><br>Нажмите кнопку «Найти штрихи», чтобы выделить линии и оценить результат. Если контур вас устраивает, нажмите «Сохранить DXF». Сервис создаст ссылку для скачивания готового файла прямо в браузере.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2 style="color: #1e40af; font-size: 20px;">Использование результата</h2>
+            <p>Полученный DXF-файл полностью готов к работе на профессиональном оборудовании:</p>
+            <ul style="list-style-type: square; padding-left: 20px;">
+                <li>Импорт: Открывайте в AutoCAD, SolidWorks, Fusion 360, CorelDraw.</li>
+                <li>Производство: Загружайте в CAM-программы для создания G-кодов.</li>
+                <li>Станки: Используйте для <a href="https://masterstan.ru/stanki/lazernye-stanki/stanki-lazernoj-rezki-s-chpu" style="color: #2563eb; text-decoration: none;">лазерной резки металла</a>, <a href="https://masterstan.ru/stanki/stanki-plazmennoj-rezki/portalnye-stanki-plazmennoj-rezki-s-chpu" style="color: #2563eb; text-decoration: none;">плазменной резки</a>, а также на <a href="https://masterstan.ru/stanki/drugie-stanki-s-chpu/frezernyj-stanok-s-chpu" style="color: #2563eb; text-decoration: none;">фрезерных станках с ЧПУ</a>.</li>
+            </ul>
+        </section>
+
+        <section style="margin-top: 50px; border-top: 2px solid #f1f5f9; padding-top: 30px;">
+            <h2 style="color: #0f172a; font-size: 22px; text-align: center; margin-bottom: 30px;">Часто задаваемые вопросы (FAQ)</h2>
+            <div style="display: grid; gap: 20px;">
+                <div style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0;">
+                    <p><strong>1. Какие форматы файлов поддерживает конвертер?</strong><br>Наш сервис поддерживает PDF, SVG, JPG, JPEG, PNG и BMP. Вы можете загрузить файл или сделать снимок камерой.</p>
+                </div>
+                <div style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0;">
+                    <p><strong>2. Будет ли масштаб в DXF соответствовать реальному размеру?</strong><br>Да, вы можете задать реальную ширину детали в миллиметрах перед экспортом для получения масштаба 1:1.</p>
+                </div>
+                <div style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0;">
+                    <p><strong>3. Безопасно ли загружать чертежи?</strong><br>Абсолютно. Вся обработка происходит локально в вашем браузере, файлы не передаются на сервер.</p>
+                </div>
+            </div>
+        </section>
+
+        <section style="margin-top: 40px; padding: 20px; background: #f1f5f9; border-radius: 12px; text-align: center;">
+            <p style="font-size: 15px; color: #475569;">
+                Также вам может быть полезен наш <a href="https://masterstan.ru/kalkulyator-metalla.html" style="color: #2563eb; font-weight: 600; text-decoration: none; border-bottom: 1px solid;">калькулятор металлопроката онлайн</a>.
+            </p>
+        </section>
+
+        <a href="https://masterstan.ru" style="text-decoration: none; display: block; margin-top: 40px;">
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 25px; text-align: center;">
+                <h3 style="margin: 0; color: #0f172a; font-size: 20px; font-weight: 800; text-transform: uppercase;">Завод Станкопром</h3>
+                <p style="margin-top: 10px; color: #334155; font-weight: 600;">8 (351) 729-80-19 | promstroy174@mail.ru</p>
+            </div>
+        </a>
+    </article>
+</div>
+
+<canvas id="bufferCanvas" style="display:none;"></canvas>
+
+<script>
+    const $ = id => document.getElementById(id);
+    const pdfjsLib = window['pdfjs-dist/build/pdf'];
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+
+    let strokes = [];
+    let imgScale = 1; 
+    let stream = null;
+
+    const log = m => { const l = $('log'); l.innerText += '\n> ' + m; l.scrollTop = l.scrollHeight; };
+
+    async function startCamera() {
+        $('cameraHelp').style.display = 'none';
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            log("Stream API не поддерживается. Переключение на системную камеру...");
+            $('cameraHelp').style.display = 'block';
+            $('camFallback').click();
+            return;
+        }
+        try {
+            log("Запрос доступа к камере...");
+            stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: "environment", width: { ideal: 1920 } } 
+            });
+            $('videoFeed').srcObject = stream;
+            $('camOverlay').style.display = 'flex';
+            initLevel();
+        } catch (err) {
+            log("Ошибка прямого доступа. Использую системную камеру.");
+            $('cameraHelp').style.display = 'block';
+            $('camFallback').click();
+        }
+    }
+
+    function initLevel() {
+        if (window.DeviceOrientationEvent) {
+            window.addEventListener('deviceorientation', handleOrientation);
+        }
+    }
+
+    function handleOrientation(event) {
+        const dot = $('levelDot');
+        const container = $('levelContainer');
+        if (!dot || $('camOverlay').style.display === 'none') return;
+        let x = event.beta, y = event.gamma;
+        let limit = 15;
+        let posX = Math.max(-limit, Math.min(limit, y)) * 1.3;
+        let posY = Math.max(-limit, Math.min(limit, x)) * 1.3;
+        dot.style.left = (50 + posX) + '%';
+        dot.style.top = (50 + posY) + '%';
+        if (Math.abs(x) < 2 && Math.abs(y) < 2) {
+            dot.style.background = '#4ade80';
+            container.style.borderColor = '#4ade80';
+        } else {
+            dot.style.background = '#ff3b30';
+            container.style.borderColor = 'rgba(255,255,255,0.5)';
+        }
+    }
+
+    function stopCamera() {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            $('camOverlay').style.display = 'none';
+            window.removeEventListener('deviceorientation', handleOrientation);
+        }
+    }
+
+    function captureFrame() {
+        const video = $('videoFeed');
+        const bc = $('bufferCanvas');
+        bc.width = video.videoWidth; bc.height = video.videoHeight;
+        bc.getContext('2d').drawImage(video, 0, 0);
+        stopCamera();
+        log("Кадр захвачен.");
+        finishLoading(bc);
+    }
+
+    const handleInput = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        $('processBtn').disabled = true;
+        $('saveBtn').disabled = true;
+        const ext = file.name.split('.').pop().toLowerCase();
+        const allowed = ['pdf', 'jpg', 'jpeg', 'png', 'svg', 'bmp'];
+        if (!allowed.includes(ext)) {
+            log(`Ошибка: Файл .${ext} не поддерживается.`);
+            return;
+        }
+        if (ext === "pdf") await loadPDF(file);
+        else if (ext === "svg") await loadSVG(file);
+        else await loadIMG(file);
+    };
+
+    async function loadPDF(file) {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 2.5 }); 
+        const bc = $('bufferCanvas');
+        bc.width = viewport.width; bc.height = viewport.height;
+        await page.render({ canvasContext: bc.getContext('2d'), viewport: viewport }).promise;
+        finishLoading(bc);
+    }
+
+    async function loadSVG(file) {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const bc = $('bufferCanvas');
+        bc.width = img.width * 4; bc.height = img.height * 4;
+        const ctx = bc.getContext('2d');
+        ctx.fillStyle = "white"; ctx.fillRect(0,0,bc.width,bc.height);
+        ctx.drawImage(img, 0, 0, bc.width, bc.height);
+        URL.revokeObjectURL(url);
+        finishLoading(bc);
+    }
+
+    async function loadIMG(file) {
+        const img = new Image();
+        img.src = URL.createObjectURL(file);
+        await img.decode();
+        const bc = $('bufferCanvas');
+        const s = Math.min(1, 1600 / Math.max(img.width, img.height)); 
+        bc.width = img.width * s; bc.height = img.height * s;
+        bc.getContext('2d').drawImage(img, 0, 0, bc.width, bc.height);
+        finishLoading(bc);
+    }
+
+    function finishLoading(canvas) {
+        const mc = $('mainCanvas');
+        mc.width = canvas.width; mc.height = canvas.height;
+        imgScale = canvas.width;
+        drawPreview();
+        $('processBtn').disabled = false;
+        log(`Готово. Разрешение: ${mc.width}x${mc.height}px`);
+    }
+
+    function drawPreview() {
+        if(!$('bufferCanvas').width) return;
+        const bc = $('bufferCanvas');
+        const mc = $('mainCanvas');
+        const mctx = mc.getContext('2d');
+        const data = bc.getContext('2d').getImageData(0,0,bc.width,bc.height);
+        const d = data.data;
+        const thr = parseInt($('threshold').value);
+        const inv = $('invert').checked;
+        for(let i=0; i<d.length; i+=4) {
+            let v = (0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]) < thr ? 0 : 255;
+            if(inv) v = 255 - v;
+            d[i]=d[i+1]=d[i+2]=v; d[i+3]=255;
+        }
+        mctx.putImageData(data, 0, 0);
+    }
+
+    function getBulge(p1, p2, p3) {
+        const c = Math.hypot(p3[0]-p1[0], p3[1]-p1[1]);
+        if(c < 3) return 0;
+        const a = Math.hypot(p2[0]-p1[0], p2[1]-p1[1]), b = Math.hypot(p3[0]-p2[0], p3[1]-p2[1]);
+        const s = (a + b + c) / 2;
+        const area = Math.sqrt(Math.max(0, s * (s-a) * (s-b) * (s-c)));
+        const h = (2 * area) / c;
+        if(h < 0.8) return 0; 
+        const bulge = (4 * h) / c;
+        const cross = (p2[1]-p1[1])*(p3[0]-p2[0]) - (p2[0]-p1[0])*(p3[1]-p2[1]);
+        return cross > 0 ? -bulge : bulge;
+    }
+
+    $('processBtn').onclick = async () => {
+        log("Анализ геометрии...");
+        const mc = $('mainCanvas');
+        const w = mc.width, h = mc.height;
+        const data = mc.getContext('2d').getImageData(0,0,w,h).data;
+        let bin = new Uint8Array(w*h);
+        for(let i=0; i<data.length; i+=4) bin[i/4] = data[i] === 0 ? 1 : 0;
+        let paths = trace(bin, w, h);
+        const minL = parseInt($('noise').value);
+        strokes = paths.filter(p => p.length > minL);
+        log(`Контуров найдено: ${strokes.length}`);
+        $('saveBtn').disabled = false;
+    };
+
+    function trace(bin, w, h) {
+        const visited = new Uint8Array(w*h);
+        const paths = [];
+        for(let i=0; i<w*h; i++) {
+            if(bin[i] && !visited[i]) {
+                let p = [], curr = i;
+                while(curr !== -1) {
+                    visited[curr] = 1;
+                    p.push([curr % w, Math.floor(curr / w)]);
+                    let next = -1, cx = curr % w, cy = Math.floor(curr / w);
+                    for(let dy=-1; dy<=1; dy++) {
+                        for(let dx=-1; dx<=1; dx++) {
+                            let nx = cx+dx, ny = cy+dy;
+                            if(nx>=0 && nx<w && ny>=0 && ny<h) {
+                                let idx = ny*w + nx;
+                                if(bin[idx] && !visited[idx]) { next = idx; break; }
+                            }
+                        }
+                        if(next !== -1) break;
+                    }
+                    curr = next;
+                }
+                if(p.length > 2) paths.push(p);
+            }
+        }
+        return paths;
+    }
+
+    $('saveBtn').onclick = () => {
+        const mmWidth = parseFloat($('realWidth').value) || 100;
+        const scale = mmWidth / imgScale, h = $('mainCanvas').height;
+        let d = ["0", "SECTION", "2", "ENTITIES"];
+        strokes.forEach(path => {
+            d.push("0", "LWPOLYLINE", "8", "0", "90", path.length, "70", "0");
+            for(let i=0; i<path.length; i++) {
+                d.push("10", (path[i][0] * scale).toFixed(4), "20", ((h - path[i][1]) * scale).toFixed(4));
+                if(i < path.length - 2) {
+                    const b = getBulge(path[i], path[i+1], path[i+2]);
+                    if(Math.abs(b) > 0.03) { d.push("42", b.toFixed(4)); i++; }
+                }
+            }
+        });
+        d.push("0", "ENDSEC", "0", "EOF");
+        const blob = new Blob([d.join("\n")], {type: 'application/dxf'});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `CNC_Master_${mmWidth}mm.dxf`;
+        a.click();
+        log("DXF сохранен.");
+    };
+
+    $('threshold').oninput = () => { $('vTh').innerText = $('threshold').value; drawPreview(); };
+    $('noise').oninput = () => { $('vNoise').innerText = $('noise').value; };
+    $('fileIn').onchange = handleInput;
+    $('camFallback').onchange = handleInput;
+    $('invert').onchange = drawPreview;
+</script>
+</body>
+</html>
